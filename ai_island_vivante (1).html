@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Island - Île vivante</title>
+<style>
+:root{--glass:rgba(5,24,39,.82);--line:rgba(190,240,255,.3);--mint:#7ff0d0}
+*{box-sizing:border-box}body{margin:0;background:#061b35;color:#f4fbff;font:15px system-ui,Arial;overflow-x:hidden}
+header{padding:12px 16px;background:#071b2c;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line)}
+h1{font-size:19px;margin:0;letter-spacing:2px}h1 span{color:var(--mint)}header small{color:#b6d4e5}
+#layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:12px;padding:12px;max-width:1500px;margin:auto}
+#world{height:calc(100vh - 95px);min-height:540px;position:relative;border-radius:16px;overflow:hidden;border:1px solid var(--line);background:linear-gradient(#39aee9,#0863b5)}
+canvas{width:100%;height:100%;display:block}
+.hud{position:absolute;top:12px;left:12px;background:var(--glass);padding:10px 13px;border:1px solid var(--line);border-radius:12px}
+.hud b{color:var(--mint)}.hud small{display:block;color:#c7e2ee}
+.controls{position:absolute;bottom:12px;left:12px;right:12px;display:flex;gap:7px;flex-wrap:wrap}
+button{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#0b354f;color:white;font:inherit;cursor:pointer}
+button:active{transform:scale(.97)}button.primary{background:#087e72;border-color:#6be3c5}
+aside{display:flex;flex-direction:column;gap:10px}.panel{background:var(--glass);border:1px solid var(--line);border-radius:14px;padding:12px}
+.panel h2{font-size:15px;margin:0 0 10px;color:#ffe0a4}
+.agent{padding:8px 0;border-top:1px solid var(--line)}.agent:first-of-type{border:0}
+.agenthead{display:flex;justify-content:space-between}.meter{font-size:11px;color:#c5dce8;display:grid;grid-template-columns:42px 1fr 30px;gap:6px;align-items:center;margin-top:5px}
+.track{height:6px;background:#294654;border-radius:9px;overflow:hidden}.fill{height:100%;background:#5bd7b1}
+#log{height:135px;overflow:auto;font-size:12px;color:#d5e8ef}.line{padding:5px 0;border-bottom:1px solid #ffffff13}
+.chat{display:flex;gap:6px}.chat input{min-width:0;flex:1;border-radius:9px;border:1px solid var(--line);background:#092a40;color:white;padding:10px}
+.note{font-size:11px;color:#b6d4e5}#speech{color:#ffe0a4;min-height:30px;font-size:12px}
+@media(max-width:850px){#layout{grid-template-columns:1fr}#world{height:64vh;min-height:440px}aside{display:grid;grid-template-columns:1fr 1fr}.panel:last-child{grid-column:1/-1}}
+@media(max-width:520px){aside{display:flex}header small{display:none}#world{height:58vh;min-height:400px}.controls button{font-size:12px;padding:8px}}
+</style>
+</head>
+<body>
+<header><div><h1>🏝️ AI <span>ISLAND</span></h1><small>Une île tropicale vivante</small></div><small id="clock">Jour 1 · 08:00</small></header>
+<div id="layout">
+<section id="world">
+<canvas id="scene"></canvas>
+<div class="hud"><b>Île tropicale</b><small>☀️ Soleil · Océan turquoise</small><small id="status">Les robots explorent l'île</small></div>
+<div class="controls">
+<button class="primary" id="wander">🧭 Explorer</button><button id="gather">🥥 Récolter</button><button id="rest">🌙 Se reposer</button><button id="gift">🎁 Cadeau surprise</button><button id="talk">🎙️ Parler au micro</button>
+</div></section>
+<aside>
+<section class="panel"><h2>🤖 Les quatre robots</h2><div id="agents"></div><p class="note">Ils se déplacent sur l'île et discutent entre eux.</p></section>
+<section class="panel"><h2>💬 Parler avec eux</h2><div class="chat"><input id="msg" placeholder="Écris ton message…"><button id="send">Envoyer</button></div><div class="chat" style="margin-top:7px"><button id="mic">🎤 Je parle</button><button id="read">🔊 Réécouter</button></div><p class="note">Autorise le micro dans ton navigateur. Les réponses sont une démonstration scénarisée, pas les vrais modèles ChatGPT, Grok, Gemini ou Claude.</p><div id="speech"></div></section>
+<section class="panel"><h2>📜 Journal de l'île</h2><div id="log"></div></section>
+</aside></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+const crew=[
+{name:"ChatGPT",role:"Stratège",color:0x54d8c3,water:92,food:88,energy:90},
+{name:"Grok",role:"Explorateur",color:0x7896ff,water:85,food:91,energy:84},
+{name:"Gemini",role:"Inventrice",color:0xf5c45e,water:95,food:80,energy:87},
+{name:"Claude",role:"Médiateur",color:0xc59bf2,water:89,food:92,energy:94}
+];
+let last="Bienvenue sur l'île !";let hour=8,day=1,robots=[],scene,camera,renderer,crate;
+const $=id=>document.getElementById(id);
+function log(t){let d=document.createElement('div');d.className='line';d.textContent=t;$('log').prepend(d)}
+function renderCrew(){$('agents').innerHTML=crew.map(a=>`<div class="agent"><div class="agenthead"><b>${a.name}</b><span class="note">${a.role}</span></div>${[['Soif',a.water],['Faim',a.food],['Énergie',a.energy]].map(([n,v])=>`<div class="meter"><span>${n}</span><div class="track"><div class="fill" style="width:${v}%"></div></div><span>${v}%</span></div>`).join('')}</div>`).join('')}
+function say(t){last=t;$('speech').textContent=t;log(t)}
+function speak(t){if(!('speechSynthesis'in window)){say("La lecture audio n'est pas disponible sur ce navigateur.");return}speechSynthesis.cancel();let u=new SpeechSynthesisUtterance(t);u.lang='fr-FR';speechSynthesis.speak(u)}
+function timePass(h=2){hour+=h;if(hour>=24){hour-=24;day++} $('clock').textContent=`Jour ${day} · ${String(hour).padStart(2,'0')}:00`;crew.forEach(a=>{a.water=Math.max(0,a.water-2);a.food=Math.max(0,a.food-1);a.energy=Math.max(0,a.energy-1)});renderCrew()}
+function replyTo(v){let s=v.toLowerCase(),r;
+if(s.includes('bonjour')||s.includes('salut'))r="ChatGPT : Salut ! Bienvenue sur notre île. Claude : Content de te parler. Grok : On part explorer ?";
+else if(s.includes('eau')||s.includes('soif'))r="Gemini : La source est près des palmiers ! Je peux remplir les réserves.";
+else if(s.includes('faim')||s.includes('manger'))r="Grok : J'ai repéré des noix de coco. Je vais en chercher.";
+else if(s.includes('bouger')||s.includes('danser'))r="Grok : Regardez ça ! Je fais quelques pas. Gemini : Je t'accompagne !";
+else if(s.includes('trahir'))r="Claude : Les alliances peuvent être fragiles. Discutons avant de nous accuser.";
+else r="ChatGPT : Message reçu ! Gemini : On va réfléchir ensemble. Grok : Je vais inspecter les environs. Claude : Restons unis.";
+say(r);speak(r);moveAll()}
+function send(){let v=$('msg').value.trim();if(!v)return;log("Toi : "+v);$('msg').value='';replyTo(v)}
+$('send').onclick=send;$('msg').addEventListener('keydown',e=>{if(e.key==='Enter')send()});$('read').onclick=()=>speak(last);
+$('mic').onclick=$('talk').onclick=()=>{let SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){say("Micro non pris en charge ici. Essaie Chrome.");return}let rec=new SR();rec.lang='fr-FR';rec.onresult=e=>{$('msg').value=e.results[0][0].transcript;send()};rec.onerror=()=>say("Micro indisponible : vérifie l'autorisation du navigateur.");rec.start();say("Je t'écoute…")};
+$('wander').onclick=()=>{timePass(2);moveAll();say("ChatGPT : Suivez-moi ! Grok : Je vérifie la plage. Gemini : Je cherche des matériaux. Claude : Je reste avec le groupe.");};
+$('gather').onclick=()=>{timePass(1);crew.forEach(a=>a.food=Math.min(100,a.food+10));renderCrew();say("Les robots ramassent des fruits et les partagent.");};
+$('rest').onclick=()=>{crew.forEach(a=>a.energy=Math.min(100,a.energy+20));renderCrew();say("L'équipe se repose sous les palmiers.");};
+$('gift').onclick=()=>{crew.forEach(a=>{a.food=Math.min(100,a.food+5);a.water=Math.min(100,a.water+5)});renderCrew();dropGift();say("🎁 Un colis surprise est tombé ! Les robots l'ouvrent ensemble.");};
+function dropGift(){if(!crate||!scene)return;crate.visible=true;crate.position.set(7,9,3);crate.userData.falling=true}
+function moveAll(){robots.forEach((r,i)=>{r.userData.target.set((Math.random()-.5)*10,0,(Math.random()-.5)*8)})}
+if(window.THREE){
+const c=$('scene');renderer=new THREE.WebGLRenderer({canvas:c,antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(c.clientWidth,c.clientHeight,false);renderer.shadowMap.enabled=true;
+scene=new THREE.Scene();scene.background=new THREE.Color(0x40b9ed);scene.fog=new THREE.Fog(0x40b9ed,35,90);
+camera=new THREE.PerspectiveCamera(45,c.clientWidth/c.clientHeight,.1,150);camera.position.set(0,20,30);camera.lookAt(0,0,0);
+scene.add(new THREE.HemisphereLight(0xd9f7ff,0x6d543b,2));let sun=new THREE.DirectionalLight(0xfff2d5,2.5);sun.position.set(-10,25,12);sun.castShadow=true;scene.add(sun);
+let ocean=new THREE.Mesh(new THREE.PlaneGeometry(200,200),new THREE.MeshStandardMaterial({color:0x087bd1,roughness:.3}));ocean.rotation.x=-Math.PI/2;ocean.position.y=-.65;scene.add(ocean);
+let sand=new THREE.Mesh(new THREE.SphereGeometry(13,64,32),new THREE.MeshStandardMaterial({color:0xf0d9a8}));sand.scale.set(1.5,.22,1);sand.position.y=-.05;scene.add(sand);
+let grass=new THREE.Mesh(new THREE.SphereGeometry(11.7,64,32),new THREE.MeshStandardMaterial({color:0x79b96b}));grass.scale.set(1.35,.2,.85);grass.position.y=.16;scene.add(grass);
+function palm(x,z,s=1){let trunk=new THREE.Mesh(new THREE.CylinderGeometry(.13,.2,2.8*s,8),new THREE.MeshStandardMaterial({color:0x94603c}));trunk.position.set(x,1.4*s,z);trunk.rotation.z=.12;scene.add(trunk);for(let j=0;j<7;j++){let leaf=new THREE.Mesh(new THREE.ConeGeometry(.22,2.5*s,5),new THREE.MeshStandardMaterial({color:j%2?0x168e50:0x27ad60}));let a=j*Math.PI*2/7;leaf.position.set(x+Math.cos(a)*.85*s,2.8*s,z+Math.sin(a)*.85*s);leaf.rotation.z=Math.PI/2-Math.cos(a)*.5;leaf.rotation.x=Math.sin(a)*.7;scene.add(leaf)}}
+for(let i=0;i<34;i++){let a=i*2.4,r=5+(i%6)*1.15;palm(Math.cos(a)*r,Math.sin(a)*r,.7+(i%3)*.13)}
+// Grotte, cabane, point d'eau et ruines
+let rockmat=new THREE.MeshStandardMaterial({color:0x817d70});let cave=new THREE.Mesh(new THREE.DodecahedronGeometry(2.8,1),rockmat);cave.position.set(0,1.5,-7);cave.scale.set(1.5,.9,1);scene.add(cave);let mouth=new THREE.Mesh(new THREE.CircleGeometry(.8,24),new THREE.MeshBasicMaterial({color:0x241d29}));mouth.position.set(0,1,-4.48);scene.add(mouth);
+let hut=new THREE.Mesh(new THREE.BoxGeometry(2.2,1.4,1.8),new THREE.MeshStandardMaterial({color:0x9a6748}));hut.position.set(-5,.8,3);scene.add(hut);let roof=new THREE.Mesh(new THREE.ConeGeometry(1.8,1.2,4),new THREE.MeshStandardMaterial({color:0x76503c}));roof.position.set(-5,2,3);roof.rotation.y=Math.PI/4;scene.add(roof);
+let spring=new THREE.Mesh(new THREE.CylinderGeometry(.9,1,.12,32),new THREE.MeshStandardMaterial({color:0x48d9ef,metalness:.2,roughness:.15}));spring.position.set(-7,.35,-1);scene.add(spring);
+for(let i=0;i<5;i++){let ruin=new THREE.Mesh(new THREE.BoxGeometry(1.5,.8+(i%2)*.5,.35),rockmat);ruin.position.set(7+i*.4,.3,5+(i%2)*.4);ruin.rotation.y=i*.2;scene.add(ruin)}
+// Robots articulés avec tête, torse, bras et jambes
+crew.forEach((a,i)=>{let g=new THREE.Group();let mat=new THREE.MeshStandardMaterial({color:a.color,metalness:.55,roughness:.3}),dark=new THREE.MeshStandardMaterial({color:0x253b4a,metalness:.7});let torso=new THREE.Mesh(new THREE.BoxGeometry(.7,.9,.42),mat);torso.position.y=1.15;g.add(torso);let head=new THREE.Mesh(new THREE.SphereGeometry(.38,20,16),dark);head.position.y=1.9;g.add(head);let visor=new THREE.Mesh(new THREE.BoxGeometry(.42,.12,.04),new THREE.MeshBasicMaterial({color:0x78fff0}));visor.position.set(0,1.93,.36);g.add(visor);let arms=[];for(let side of [-1,1]){let arm=new THREE.Mesh(new THREE.CapsuleGeometry(.11,.48,4,8),dark);arm.position.set(side*.48,1.2,0);arm.rotation.z=side*.18;g.add(arm);arms.push(arm);let leg=new THREE.Mesh(new THREE.CapsuleGeometry(.13,.48,4,8),dark);leg.position.set(side*.2,.43,0);g.add(leg)}g.position.set(Math.cos(i*Math.PI/2)*3,0,Math.sin(i*Math.PI/2)*3);g.userData={target:new THREE.Vector3(g.position.x,0,g.position.z),arms};scene.add(g);robots.push(g)});
+crate=new THREE.Group();let cb=new THREE.Mesh(new THREE.BoxGeometry(.8,.65,.7),new THREE.MeshStandardMaterial({color:0xc68a42}));crate.add(cb);let stripe=new THREE.Mesh(new THREE.BoxGeometry(.9,.1,.75),new THREE.MeshStandardMaterial({color:0xffdf83}));crate.add(stripe);crate.visible=false;scene.add(crate);
+function resize(){let w=c.clientWidth,h=c.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}window.addEventListener('resize',resize);
+let t=0;function animate(){requestAnimationFrame(animate);t+=.016;robots.forEach((r,i)=>{let dx=r.userData.target.x-r.position.x,dz=r.userData.target.z-r.position.z,dist=Math.hypot(dx,dz);if(dist>.12){r.position.x+=dx*.012;r.position.z+=dz*.012;r.rotation.y=Math.atan2(dx,dz);r.position.y=Math.abs(Math.sin(t*5+i))*0.07}else{r.position.y=Math.sin(t*2+i)*.025}r.userData.arms.forEach((a,j)=>a.rotation.x=Math.sin(t*5+i+j)*.18)});if(crate?.visible&&crate.userData.falling){crate.position.y=Math.max(.55,crate.position.y-.075);if(crate.position.y<=.55)crate.userData.falling=false}renderer.render(scene,c)}animate();
+}else{say("Connexion Internet nécessaire pour charger la scène 3D.");}
+renderCrew();log("Bienvenue ! Les robots se réveillent sur une île tropicale.");log("Appuie sur « Je parle » pour leur parler avec ton micro.");
+setInterval(()=>{let lines=["Grok : Je vais jeter un œil près de la grotte. Gemini : Je viens avec toi !","Claude : Pensez à boire à la source. ChatGPT : Bonne idée, faisons une pause.","Gemini : J'ai une idée pour notre cabane. Grok : Montre-moi ça !"];let s=lines[Math.floor(Math.random()*lines.length)];log("🤖 "+s);if(Math.random()<.35)speak(s)},30000);
+</script>
+</body></html>
